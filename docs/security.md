@@ -87,8 +87,9 @@ and choose "Save token". The token is kept in `sessionStorage` only, so it is go
 once. It is sent as `Authorization: Bearer <token>` on REST calls and as the `bearer.<token>` subprotocol on the WebSocket. It is never
 placed in a URL and never logged. Do not give the dashboard an `ingest` token.
 
-If the server answers 401 or 403, or rejects the WebSocket handshake, the dashboard shows a message, stops reconnecting and asks for a
-token again. Failed attempts count toward the per-IP rate limit, so the dashboard does not retry on its own. With
+If the server answers 401 or 403 to a REST call, or 3 consecutive WebSocket attempts fail before opening (a rejected handshake and an
+unreachable server look the same to a browser), the dashboard shows a message, stops reconnecting and asks for a token again. Earlier
+failures back off exponentially. The token is only sent to the configured cluster hosts. Failed attempts count toward the per-IP rate limit, so the dashboard does not retry on its own. With
 `EARTHWORM_AUTH=disabled` (loopback only) no token is needed.
 
 ## Limits

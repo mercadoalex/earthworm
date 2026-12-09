@@ -59,7 +59,7 @@ To learn React, check out the [React documentation](https://reactjs.org/).
 The Earthworm server requires a bearer token with the `read` role (see `docs/security.md`). Enter it in the "Read token" field in the
 header and choose "Save token". The token is stored in `sessionStorage` only (cleared when the tab closes or when you choose "Log out"),
 is sent as an `Authorization: Bearer` header for REST calls and as a `bearer.<token>` WebSocket subprotocol, and is never put in a URL or
-logged. On a 401/403 the dashboard shows a message, stops reconnecting and prompts for a token again. When the server runs with
+logged. The token is only sent to the configured cluster hosts. On a REST 401/403, or after 3 consecutive WebSocket connections that fail before opening (browsers cannot tell a rejected token from a server that is down), the dashboard shows a message, stops reconnecting and prompts for a token again. Saving a token, even the same one, reconnects. When the server runs with
 `EARTHWORM_AUTH=disabled` on loopback, no token is needed.
 
 ## Troubleshooting

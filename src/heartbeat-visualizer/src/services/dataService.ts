@@ -25,10 +25,11 @@ export async function fetchHeartbeats(from?: Date, to?: Date): Promise<Heartbeat
 }
 
 /**
- * Post a heartbeat event to the API.
+ * Post a heartbeat event to the API. Uses plain fetch: ingest needs an ingest token, which the
+ * dashboard must not hold, so the read token is not attached.
  */
 export async function postHeartbeat(event: HeartbeatEvent): Promise<void> {
-  const res = await authFetch(`${config.apiBaseUrl}/api/heartbeat`, {
+  const res = await fetch(`${config.apiBaseUrl}/api/heartbeat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(event),

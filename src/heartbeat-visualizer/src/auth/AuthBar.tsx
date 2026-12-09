@@ -5,12 +5,14 @@ const AuthBar: React.FC = () => {
   const hasToken = useSyncExternalStore(subscribe, () => getToken() !== null);
   const failed = useSyncExternalStore(subscribe, hasAuthFailed);
   const [value, setValue] = useState('');
+  const [invalid, setInvalid] = useState(false);
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     if (!value.trim()) return;
-    setToken(value);
-    setValue('');
+    const ok = setToken(value);
+    setInvalid(!ok);
+    if (ok) setValue('');
   };
 
   return (
@@ -18,8 +20,13 @@ const AuthBar: React.FC = () => {
       {failed && (
         <div role="alert" style={{ color: '#e00' }}>
           {hasToken
-            ? 'The server rejected the token (401/403). Enter a valid read token.'
+            ? 'The token was rejected (401/403) or the server is unreachable. Enter a valid read token, or save it again to retry.'
             : 'The server requires a token (401/403). Enter a read token.'}
+        </div>
+      )}
+      {invalid && (
+        <div role="alert" style={{ color: '#e00' }}>
+          The token contains characters that cannot be sent. Check that it was copied completely.
         </div>
       )}
       {hasToken && !failed ? (
