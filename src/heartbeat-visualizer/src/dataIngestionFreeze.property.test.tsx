@@ -201,10 +201,13 @@ describe('Property 1: Bug Condition — UI Freeze Under Rapid WebSocket Messages
           // Record calls after initial render
           const initialEbpfCalls = mockEbpfMarkersSpy.mock.calls.length;
 
-          // Simulate N rapid WebSocket messages
+          // Simulate N rapid WebSocket messages that do not add chart points.
+          // Heartbeat messages are excluded on purpose: HeartbeatChart appends each
+          // new heartbeat to chartData (a real input of useEbpfData), so a recompute
+          // per heartbeat is expected and not a freeze.
           for (let i = 0; i < messageCount; i++) {
             mockLastMessage = {
-              type: 'heartbeat',
+              type: 'event',
               payload: {
                 nodeName: `node-${i}`,
                 namespace: 'production',
@@ -226,11 +229,51 @@ describe('Property 1: Bug Condition — UI Freeze Under Rapid WebSocket Messages
             mockEbpfMarkersSpy.mock.calls.length - initialEbpfCalls;
 
           // EXPECTED: ebpfMarkers computation should NOT run again
-          // since ebpf inputs haven't changed. At most 1 additional call allowed.
-          // On UNFIXED code: it will be called N more times (once per re-render).
+          // since chartData and the other ebpf inputs haven't changed. At most 1 additional
+          // call allowed. On UNFIXED code it would be called once per re-render.
           expect(additionalEbpfCalls).toBeLessThanOrEqual(1);
         },
       ),
+      { numRuns: 2 },
+    );
+  });
+
+  it('ebpfMarkers recomputes at most once per heartbeat message, since each heartbeat appends a chart point', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 5, max: 10 }), (messageCount) => {
+        mockEbpfMarkersSpy.mockClear();
+        mockLastMessage = null;
+
+        const { rerender, unmount } = render(
+          <ViewProvider>
+            <HeartbeatChart />
+          </ViewProvider>,
+        );
+        const initialEbpfCalls = mockEbpfMarkersSpy.mock.calls.length;
+
+        for (let i = 0; i < messageCount; i++) {
+          mockLastMessage = {
+            type: 'heartbeat',
+            payload: {
+              nodeName: `node-${i}`,
+              namespace: 'production',
+              timestamp: Date.now() + i,
+              status: 'healthy',
+            },
+          };
+          act(() => {
+            rerender(
+              <ViewProvider>
+                <HeartbeatChart />
+              </ViewProvider>,
+            );
+          });
+        }
+
+        const additional = mockEbpfMarkersSpy.mock.calls.length - initialEbpfCalls;
+        expect(additional).toBeLessThanOrEqual(messageCount);
+        unmount();
+      }),
       { numRuns: 2 },
     );
   });
