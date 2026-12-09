@@ -32,8 +32,8 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	if cfg.LogFilePath != "earthworm.log" {
 		t.Errorf("LogFilePath default: got %q, want %q", cfg.LogFilePath, "earthworm.log")
 	}
-	if len(cfg.CORSOrigins) != 1 || cfg.CORSOrigins[0] != "*" {
-		t.Errorf("CORSOrigins default: got %v, want [*]", cfg.CORSOrigins)
+	if len(cfg.CORSOrigins) != 0 {
+		t.Errorf("CORSOrigins default: got %v, want none (no cross-origin access unless configured)", cfg.CORSOrigins)
 	}
 	if cfg.StoreType != "memory" {
 		t.Errorf("StoreType default: got %q, want %q", cfg.StoreType, "memory")

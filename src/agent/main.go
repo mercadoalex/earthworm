@@ -1,13 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"flag"
-	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"sync"
@@ -17,7 +13,8 @@ import (
 
 func main() {
 	// CLI flags
-	serverURL := flag.String("server-url", "http://localhost:8080", "Earthworm server URL for event forwarding")
+	serverURL := flag.String("server-url", envOr("EARTHWORM_SERVER_URL", "http://localhost:8080"), "Earthworm server URL for event forwarding (env EARTHWORM_SERVER_URL)")
+	tokenFile := flag.String("token-file", os.Getenv("EARTHWORM_AGENT_TOKEN_FILE"), "File holding the ingest token the server requires (env EARTHWORM_AGENT_TOKEN_FILE)")
 	pollInterval := flag.Duration("poll-interval", 100*time.Millisecond, "Ring buffer poll interval")
 	ringBufferSize := flag.Int("ring-buffer-size", 256, "Ring buffer size in KB")
 	cgroupRefresh := flag.Duration("cgroup-refresh", 30*time.Second, "Cgroup-to-pod cache refresh interval")
@@ -31,6 +28,17 @@ func main() {
 			log.Fatalf("failed to get hostname: %v", err)
 		}
 		*nodeName = hostname
+	}
+
+	token, err := loadToken(*tokenFile)
+	if err != nil {
+		log.Fatalf("ingest token: %v", err)
+	}
+	if token == "" {
+		log.Println("WARNING: no ingest token configured; the server will reject these events unless its authentication is disabled")
+	}
+	if msg := clearTextWarning(*serverURL, token); msg != "" {
+		log.Println("WARNING: " + msg)
 	}
 
 	log.Printf("Earthworm agent starting on node %s", *nodeName)
@@ -83,7 +91,7 @@ func main() {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		forwardEvents(ctx, *serverURL, eventCh)
+		forwardEvents(ctx, *serverURL, token, eventCh)
 	}()
 
 	// Wait for shutdown signal
@@ -118,8 +126,8 @@ func main() {
 }
 
 // forwardEvents batches enriched events and sends them to the server.
-func forwardEvents(ctx context.Context, serverURL string, eventCh <-chan EnrichedEvent) {
-	client := &http.Client{Timeout: 10 * time.Second}
+func forwardEvents(ctx context.Context, serverURL, token string, eventCh <-chan EnrichedEvent) {
+	client := newSendClient()
 	batchSize := 100
 	flushInterval := 1 * time.Second
 
@@ -132,44 +140,22 @@ func forwardEvents(ctx context.Context, serverURL string, eventCh <-chan Enriche
 		case <-ctx.Done():
 			// Flush remaining events
 			if len(batch) > 0 {
-				sendBatch(client, serverURL, batch)
+				sendBatch(client, serverURL, token, batch)
 			}
 			return
 
 		case evt := <-eventCh:
 			batch = append(batch, evt)
 			if len(batch) >= batchSize {
-				sendBatch(client, serverURL, batch)
+				sendBatch(client, serverURL, token, batch)
 				batch = batch[:0]
 			}
 
 		case <-ticker.C:
 			if len(batch) > 0 {
-				sendBatch(client, serverURL, batch)
+				sendBatch(client, serverURL, token, batch)
 				batch = batch[:0]
 			}
 		}
-	}
-}
-
-// sendBatch sends a batch of events to the server via HTTP POST.
-func sendBatch(client *http.Client, serverURL string, events []EnrichedEvent) {
-	url := fmt.Sprintf("%s/api/ebpf/events", serverURL)
-
-	data, err := json.Marshal(events)
-	if err != nil {
-		log.Printf("Failed to marshal events: %v", err)
-		return
-	}
-
-	resp, err := client.Post(url, "application/json", bytes.NewReader(data))
-	if err != nil {
-		log.Printf("Failed to send events to server: %v", err)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		log.Printf("Server rejected events (status %d)", resp.StatusCode)
 	}
 }

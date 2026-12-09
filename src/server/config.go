@@ -18,6 +18,8 @@ type Config struct {
 	CriticalThresholdS int
 	WebhookURL         string
 	TopologyWindowS    int
+	// BindAddr is the address the server listens on, host only. Empty means all interfaces.
+	BindAddr string
 }
 
 // LoadConfig reads configuration from environment variables with sensible defaults.
@@ -25,7 +27,7 @@ func LoadConfig() Config {
 	cfg := Config{
 		Port:               8080,
 		LogFilePath:        "earthworm.log",
-		CORSOrigins:        []string{"*"},
+		CORSOrigins:        nil, // no cross-origin access unless configured
 		StoreType:          "memory",
 		RedisAddr:          "localhost:6379",
 		WarningThresholdS:  10,
@@ -44,6 +46,9 @@ func LoadConfig() Config {
 	}
 	if v := os.Getenv("EARTHWORM_CORS_ORIGINS"); v != "" {
 		cfg.CORSOrigins = strings.Split(v, ",")
+	}
+	if v := os.Getenv("EARTHWORM_BIND_ADDR"); v != "" {
+		cfg.BindAddr = v
 	}
 	if v := os.Getenv("EARTHWORM_STORE"); v != "" {
 		cfg.StoreType = v

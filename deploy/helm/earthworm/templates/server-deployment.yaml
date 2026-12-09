@@ -26,6 +26,8 @@ spec:
             - containerPort: 8080
               name: http
           env:
+            - name: EARTHWORM_TOKENS_FILE
+              value: /etc/earthworm/auth/tokens.json
             - name: EARTHWORM_STORE
               valueFrom:
                 configMapKeyRef:
@@ -51,5 +53,14 @@ spec:
                 configMapKeyRef:
                   name: earthworm-config
                   key: replayRetentionHours
+          volumeMounts:
+            - name: auth
+              mountPath: /etc/earthworm/auth
+              readOnly: true
           resources:
             {{- toYaml .Values.server.resources | nindent 12 }}
+      volumes:
+        - name: auth
+          secret:
+            secretName: {{ required "server.auth.existingSecret is required: the server refuses to start without credentials (see docs/security.md)" .Values.server.auth.existingSecret }}
+            defaultMode: 0400

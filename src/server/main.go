@@ -3,11 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"earthworm/src/kubernetes"
@@ -38,22 +43,44 @@ var podInfos = []kubernetes.PodInfo{
 	},
 }
 
-// ebpfEventsHandler receives enriched kernel events from the agent via POST.
+// Request limits. A client that is allowed to write is still not allowed to exhaust memory.
+const (
+	maxHeartbeatBodyBytes = 64 << 10
+	maxEventsBodyBytes    = 4 << 20
+	maxEventsPerBatch     = 1000
+)
+
+// ebpfEventsHandler receives enriched kernel events from the agent via POST. The body is a JSON
+// array of events, or a single event object.
 func ebpfEventsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEventsBodyBytes))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeJSONError(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		writeJSONError(w, "Could not read request body", http.StatusBadRequest)
+		return
+	}
+
 	var events []EnrichedEvent
-	if err := json.NewDecoder(r.Body).Decode(&events); err != nil {
-		// Try single event
+	if err := json.Unmarshal(body, &events); err != nil {
 		var single EnrichedEvent
-		if err2 := json.Unmarshal([]byte(err.Error()), &single); err2 != nil {
+		if err2 := json.Unmarshal(body, &single); err2 != nil {
 			writeJSONError(w, fmt.Sprintf("Invalid JSON: %s", err.Error()), http.StatusBadRequest)
 			return
 		}
 		events = []EnrichedEvent{single}
+	}
+	if len(events) > maxEventsPerBatch {
+		writeJSONError(w, fmt.Sprintf("Too many events in one request (max %d)", maxEventsPerBatch), http.StatusRequestEntityTooLarge)
+		return
 	}
 
 	for _, event := range events {
@@ -96,6 +123,7 @@ func heartbeatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var hb Heartbeat
+	r.Body = http.MaxBytesReader(w, r.Body, maxHeartbeatBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&hb); err != nil {
 		writeJSONError(w, fmt.Sprintf("Invalid JSON: %s", err.Error()), http.StatusBadRequest)
 		return
@@ -143,22 +171,72 @@ func getHeartbeatsHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(hbs)
 }
 
-// setCORS adds CORS headers based on configured origins.
+// setCORS adds CORS headers only for configured origins. With no origins configured, no CORS headers
+// are sent and browsers keep to the same origin. "*" must be configured explicitly.
 func setCORS(next http.Handler, origins []string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := "*"
-		if len(origins) > 0 {
-			origin = origins[0]
+	allowAll := false
+	allowed := map[string]bool{}
+	for _, o := range origins {
+		o = strings.TrimSpace(o)
+		switch o {
+		case "":
+		case "*":
+			allowAll = true
+		default:
+			allowed[o] = true
 		}
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		granted := false
+		switch {
+		case allowAll:
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			granted = true
+		case origin != "" && allowed[origin]:
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Add("Vary", "Origin")
+			granted = true
+		}
+		if granted {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// newHandler builds the server's routes. Every data route requires a credential of the right role:
+// agents hold "ingest" tokens and may only write, people and the dashboard hold "read" tokens and
+// may only read. /healthz is the one open route and reveals nothing.
+func newHandler(auth *Authenticator, cfg Config) http.Handler {
+	topMux := http.NewServeMux()
+	topMux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "ok")
+	})
+	topMux.Handle("/ws/heartbeats", auth.Require(RoleRead, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ServeWS(hub, w, r)
+	})))
+
+	apiMux := http.NewServeMux()
+	apiMux.Handle("/api/heartbeat", auth.Require(RoleIngest, http.HandlerFunc(heartbeatHandler)))
+	apiMux.Handle("/api/ebpf/events", auth.Require(RoleIngest, http.HandlerFunc(ebpfEventsHandler)))
+	apiMux.Handle("/api/heartbeats", auth.Require(RoleRead, http.HandlerFunc(getHeartbeatsHandler)))
+	apiMux.Handle("/api/network/topology", auth.Require(RoleRead, http.HandlerFunc(networkTopologyHandler)))
+	apiMux.Handle("/api/replay", auth.Require(RoleRead, replayHandler(replayStore)))
+	apiMux.Handle("/api/predictions/accuracy", auth.Require(RoleRead, predictionAccuracyHandler(predEngine)))
+	topMux.Handle("/api/", LoggingMiddleware(setCORS(apiMux, cfg.CORSOrigins)))
+	return topMux
+}
+
+// listenAddr is the address the server binds to.
+func listenAddr(cfg Config) string {
+	return net.JoinHostPort(cfg.BindAddr, strconv.Itoa(cfg.Port))
 }
 
 func main() {
@@ -214,24 +292,27 @@ func main() {
 		log.Println("eBPF kernel observability disabled, running in mock mode")
 	}
 
+	// Authentication must be configured, or explicitly disabled on a loopback address. The server
+	// never starts open by accident.
+	auth, err := AuthenticatorFromEnv(os.Getenv, os.ReadFile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Earthworm: %v\n", err)
+		log.Fatalf("authentication: %v", err)
+	}
+	if auth.IsDisabled() {
+		if err := AllowDisabledFor(listenAddr(cfg)); err != nil {
+			fmt.Fprintf(os.Stderr, "Earthworm: %v\n", err)
+			log.Fatalf("authentication: %v", err)
+		}
+		log.Println("WARNING: authentication is DISABLED. Anyone who can reach this address can read and inject data. Loopback development only.")
+	} else {
+		log.Printf("Authentication enabled: %d credentials", auth.Count())
+	}
+
+	setWSOrigins(cfg.CORSOrigins)
+
 	// Set up HTTP routes
-	// WebSocket endpoint is registered directly (no CORS middleware — the upgrader handles origin checks)
-	topMux := http.NewServeMux()
-	topMux.HandleFunc("/ws/heartbeats", func(w http.ResponseWriter, r *http.Request) {
-		ServeWS(hub, w, r)
-	})
-
-	// API routes go through CORS + logging middleware
-	apiMux := http.NewServeMux()
-	apiMux.HandleFunc("/api/heartbeat", heartbeatHandler)
-	apiMux.HandleFunc("/api/heartbeats", getHeartbeatsHandler)
-	apiMux.HandleFunc("/api/ebpf/events", ebpfEventsHandler)
-	apiMux.HandleFunc("/api/network/topology", networkTopologyHandler)
-	apiMux.HandleFunc("/api/replay", replayHandler(replayStore))
-	apiMux.HandleFunc("/api/predictions/accuracy", predictionAccuracyHandler(predEngine))
-	topMux.Handle("/api/", LoggingMiddleware(setCORS(apiMux, cfg.CORSOrigins)))
-
-	handler := http.Handler(topMux)
+	handler := newHandler(auth, cfg)
 
 	log.Printf("Earthworm server running on :%d", cfg.Port)
 
@@ -327,5 +408,5 @@ func main() {
 	}()
 
 	fmt.Printf("\nServer running on :%d — broadcasting live heartbeats every 3s\n", cfg.Port)
-	log.Fatal(http.ListenAndServe(fmt.Sprintf(":%d", cfg.Port), handler))
+	log.Fatal(http.ListenAndServe(listenAddr(cfg), handler))
 }
