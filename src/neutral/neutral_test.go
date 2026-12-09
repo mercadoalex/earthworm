@@ -451,3 +451,23 @@ func TestIdentifierRules(t *testing.T) {
 }
 
 func goroutines() int { return runtimeNumGoroutine() }
+
+func TestDryRunFileClosedByAsyncClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out.jsonl")
+	em, err := New(Config{Mode: ModeDryRun, File: path}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, ok := em.(*Log)
+	if !ok || l.closer == nil {
+		t.Fatal("file-backed Log must own its file")
+	}
+	a := NewAsync(em, 4, nil)
+	a.Close()
+	if l.closer != nil {
+		t.Fatal("Async.Close must close the dry-run file")
+	}
+	if err := l.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}

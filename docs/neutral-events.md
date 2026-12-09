@@ -34,6 +34,11 @@ HTTP emitter rules:
 - No readable token means no request. The emitter never sends unauthenticated.
 - Redirects are not followed. The request timeout is 5 s. The body is the structured CloudEvents JSON (`application/cloudevents+json`). The response body is read up to 4 KiB and discarded. A non-2xx status is an error.
 - The token and the URL do not appear in errors or logs.
+- The client ignores `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` on purpose, so the bearer token never goes through an environment-configured proxy. Behind a mandatory egress proxy the emitter fails with `send failed` errors; there is no proxy setting yet.
+
+On SIGINT or SIGTERM (only when events are enabled) the server drains the queue, closes the dry-run file and exits with status 0. Events still in flight are bounded by the 5 s request timeout. A crash or SIGKILL loses queued events (at most 64).
+
+In dryrun without `TITANOPS_EVENTS_FILE`, event JSON goes to the server log, so node and namespace names appear there. This is a local sink and no egress.
 
 The alert path never waits for an emit. Events go through a queue of 64. When it is full
 the event is dropped and counted. Failures are logged without the payload.

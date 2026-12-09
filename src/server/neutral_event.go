@@ -233,6 +233,14 @@ func (p *neutralPublisher) Publish(a Alert) {
 	p.async.Submit(e)
 }
 
+// Close stops accepting events, drains the queue and releases the emitter. It is safe
+// on a nil publisher.
+func (p *neutralPublisher) Close() {
+	if p != nil {
+		p.async.Close()
+	}
+}
+
 // setupNeutralEvents reads TITANOPS_EVENTS_* and returns the publisher, or nil when the
 // mode is disabled (the default). An unknown mode or a bad HTTP setup is an error.
 func setupNeutralEvents(getenv func(string) string) (*neutralPublisher, error) {

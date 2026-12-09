@@ -11,8 +11,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"earthworm/src/kubernetes"
@@ -288,6 +290,15 @@ func main() {
 	}
 	if pub != nil {
 		dispatcher.SetEventPublisher(pub)
+		// Drain queued events on SIGINT or SIGTERM. Only done when events are enabled,
+		// so the default shutdown behavior is unchanged.
+		sigs := make(chan os.Signal, 1)
+		signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+		go func() {
+			<-sigs
+			pub.Close()
+			os.Exit(0)
+		}()
 		log.Printf("Neutral events enabled (unauthenticated, not wired end to end until F3)")
 	}
 

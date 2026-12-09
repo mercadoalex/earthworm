@@ -103,7 +103,9 @@ func New(cfg Config, out io.Writer) (Emitter, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: cannot open file: %w", EnvFile, errors.Unwrap(err))
 			}
-			w = f
+			l := NewLog(f)
+			l.closer = f
+			return l, nil
 		}
 		if w == nil {
 			return nil, errors.New("dryrun needs an output writer")
@@ -139,8 +141,21 @@ func (Nop) Emit(context.Context, events.Event) error { return nil }
 
 // Log writes one CloudEvents JSON line per event to a writer. It makes no network call.
 type Log struct {
-	mu sync.Mutex
-	w  io.Writer
+	mu     sync.Mutex
+	w      io.Writer
+	closer io.Closer // set when the emitter opened the writer itself
+}
+
+// Close closes the output file when the emitter opened it. It is safe to call twice.
+func (l *Log) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closer == nil {
+		return nil
+	}
+	err := l.closer.Close()
+	l.closer = nil
+	return err
 }
 
 // NewLog returns a dry-run emitter.
@@ -300,6 +315,8 @@ type Async struct {
 	mu      sync.RWMutex
 	closed  bool
 
+	releaseOnce sync.Once
+
 	dropped  atomic.Uint64 // queue full or closed
 	rejected atomic.Uint64 // failed Guard
 	failed   atomic.Uint64 // emitter returned an error
@@ -366,6 +383,12 @@ func (a *Async) Close() {
 		a.mu.Unlock()
 	})
 	<-a.done
+	// The worker is done, so nothing uses the inner emitter any more.
+	a.releaseOnce.Do(func() {
+		if c, ok := a.inner.(io.Closer); ok {
+			_ = c.Close()
+		}
+	})
 }
 
 // Stats are the counters of an Async emitter.
