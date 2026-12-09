@@ -161,6 +161,19 @@ The Go server reads configuration from environment variables:
 | `EARTHWORM_WARNING_THRESHOLD` | `10` | Warning gap threshold (seconds) |
 | `EARTHWORM_CRITICAL_THRESHOLD` | `40` | Critical gap threshold (seconds) |
 | `EARTHWORM_WEBHOOK_URL` | _(empty)_ | Webhook URL for alert delivery |
+| `TITANOPS_EVENTS_MODE` | `disabled` | Neutral TitanOps events: `disabled`, `dryrun` or `http` (see [docs/neutral-events.md](docs/neutral-events.md)) |
+| `TITANOPS_EVENTS_URL` | _(empty)_ | http mode: `https` URL (`http` only for loopback) |
+| `TITANOPS_EVENTS_TOKEN_FILE` | _(empty)_ | http mode: file with the bearer token |
+| `TITANOPS_EVENTS_FILE` | _(empty)_ | dryrun mode: append events to this file |
+
+Neutral events status (🟢 measured, 🟡 built: code and tests, not run end to end, ⚪ planned):
+
+| Item | Status |
+|---|---|
+| Heartbeat gap alert as `earthworm.heartbeat.gap` event, dry-run and HTTP emitters | 🟡 |
+| Delivery to the TitanOps gateway and channel authentication (F3, F3.8) | ⚪ |
+
+The mode is `disabled` by default. Emitted events are unauthenticated and nothing is wired end to end until F3.
 
 Example:
 ```bash

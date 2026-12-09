@@ -102,6 +102,16 @@ failures back off exponentially. The token is only sent to the configured cluste
 
 Failed attempts are logged (address, method, path and reason, never the token).
 
+## Neutral events
+
+Earthworm can emit the heartbeat gap alert as a neutral TitanOps event (see
+[neutral-events.md](neutral-events.md)). Status: 🟡 built (code and tests, not run end to end).
+The mode is `disabled` by default, so there is no new network egress. In `http` mode the
+emitter needs an `https` URL (or loopback `http`) and a bearer token file, sends nothing
+without a token, and does not follow redirects. Events carry `trust_level: unauthenticated`
+until the gateway authenticates the channel (⚪ planned, F3.8). Free text is sanitized and an
+event that still trips the secret screen is dropped.
+
 ## Not covered yet
 
 - **TLS.** Traffic is plain HTTP inside the cluster. Tokens are visible to anything that can observe the network. The

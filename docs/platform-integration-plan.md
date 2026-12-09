@@ -82,6 +82,13 @@ We ARE building:
 | eBeeControl | ✅ | ❌ (Dynatrace only) | ❌ | ❌ |
 | Quack | ❌ (K8s manifests) | ❌ (Splunk HEC only) | ❌ | ❌ |
 
+### Neutral event status (F2.3)
+
+| Module | Neutral event (titanops-events v0.2.0) | Status |
+|--------|-----------------------------------------|--------|
+| Earthworm | `earthworm.heartbeat.gap`, emitters disabled/dryrun/http, default disabled | 🟡 built, not run end to end (see [neutral-events.md](neutral-events.md)) |
+| Gateway ingest and channel authentication | F3, F3.8 | ⚪ planned |
+
 ### Priority Fixes
 
 1. **eBeeControl**: Add Prometheus metrics exporter alongside Dynatrace

@@ -279,6 +279,17 @@ func main() {
 	// Initialize anomaly detector and alert dispatcher
 	detector = NewAnomalyDetector(store, cfg.WarningThresholdS, cfg.CriticalThresholdS)
 	dispatcher = NewAlertDispatcher(cfg.WebhookURL, hub.BroadcastAlert)
+	// Neutral titanops events: disabled unless TITANOPS_EVENTS_MODE is set. An unknown
+	// mode stops the start (fail closed).
+	pub, err := setupNeutralEvents(os.Getenv)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Earthworm: %v\n", err)
+		log.Fatalf("neutral events: %v", err)
+	}
+	if pub != nil {
+		dispatcher.SetEventPublisher(pub)
+		log.Printf("Neutral events enabled (unauthenticated, not wired end to end until F3)")
+	}
 
 	// Initialize eBPF components (causal chain builder, prediction engine, replay store)
 	chainBuilder = NewCausalChainBuilder(store, hub)
