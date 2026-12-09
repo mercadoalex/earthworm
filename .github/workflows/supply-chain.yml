@@ -58,6 +58,7 @@ jobs:
           set -euo pipefail
           python3 scripts/tests/test_scripts.py
           bash scripts/tests/test-check-dco.sh
+          bash scripts/tests/test-install-verified.sh
 
       - name: Exceptions file is valid and none has expired
         run: python3 scripts/vuln_gate.py check

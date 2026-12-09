@@ -20,7 +20,9 @@ def load(name, filename):
 
 
 gate = load("vuln_gate", "vuln_gate.py")
-npmlic = load("check_npm_licenses", "check-npm-licenses.py")
+# Repos without an npm lockfile do not ship check-npm-licenses.py; its tests are skipped there.
+NPM_SCRIPT = os.path.join(SCRIPTS, "check-npm-licenses.py")
+npmlic = load("check_npm_licenses", "check-npm-licenses.py") if os.path.exists(NPM_SCRIPT) else None
 
 TODAY = "2026-12-09"
 
@@ -151,6 +153,7 @@ class VulnGate(Base):
         self.assertIn("RUSTSEC-2099-0001", out)
 
 
+@unittest.skipIf(npmlic is None, "no check-npm-licenses.py in this repo")
 class NpmLicenses(Base):
     def lock(self, **licenses):
         pk = {"": {"name": "root"}}
@@ -187,6 +190,15 @@ class NpmLicenses(Base):
         self.assertIn("node_modules/b: license GPL-3.0-only", out)
         self.assertNotIn("node_modules/a:", out)
         self.assertTrue(os.path.isdir(os.path.join(base, "node_modules", "a")))
+
+    def test_override_fills_a_missing_license_but_is_still_checked(self):
+        lock = self.lock(a=None, b=None)
+        ok = self.write("ok.txt", "MIT\n@override node_modules/a MIT\n@override node_modules/b MIT\n")
+        self.assertEqual(run(npmlic.main, ["x", lock, ok])[0], 0)
+        bad = self.write("bad.txt", "MIT\n@override node_modules/a MIT\n@override node_modules/b GPL-3.0-only\n")
+        rc, out = run(npmlic.main, ["x", lock, bad])
+        self.assertEqual(rc, 1)
+        self.assertIn("node_modules/b", out)
 
 
 if __name__ == "__main__":

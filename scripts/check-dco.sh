@@ -6,8 +6,12 @@
 # "Signed-off-by: Name <email>" trailer whose email equals the author or the
 # committer email (case-insensitive).
 #
-# Commits whose author email matches DCO_EXEMPT_AUTHORS (an extended regex, default:
-# GitHub bot accounts such as dependabot) are skipped and listed in the output.
+# Commits are skipped (and listed in the output) only when BOTH the author email matches
+# DCO_EXEMPT_AUTHORS and the committer email matches DCO_EXEMPT_COMMITTERS (extended
+# regexes). Defaults: the exact dependabot and renovate noreply identities, committed
+# by GitHub itself (noreply@github.com), which is how GitHub records bot commits. Git
+# metadata is free text, so this narrows but cannot eliminate forgery: someone who
+# sets both emails by hand still passes. Branch protection and review remain the control.
 # Exit 0 when all commits pass, 1 when any fails, 2 on bad usage.
 set -euo pipefail
 
@@ -17,7 +21,8 @@ if [ "$#" -ne 2 ]; then
 fi
 base=$1
 head=$2
-exempt=${DCO_EXEMPT_AUTHORS:-'\[bot\]@users\.noreply\.github\.com$'}
+exempt=${DCO_EXEMPT_AUTHORS:-'^([0-9]+\+)?(dependabot|renovate)\[bot\]@users\.noreply\.github\.com$'}
+exempt_committer=${DCO_EXEMPT_COMMITTERS:-'^noreply@github\.com$'}
 
 git rev-parse --verify --quiet "$base^{commit}" > /dev/null || { echo "unknown BASE: $base" >&2; exit 2; }
 git rev-parse --verify --quiet "$head^{commit}" > /dev/null || { echo "unknown HEAD: $head" >&2; exit 2; }
@@ -30,8 +35,9 @@ for sha in $(git rev-list --no-merges "$base..$head"); do
   committer=$(git log -1 --format=%ce "$sha" | tr '[:upper:]' '[:lower:]')
   subject=$(git log -1 --format=%s "$sha")
   short=${sha:0:12}
-  if printf '%s\n' "$author" | grep -Eqi -- "$exempt"; then
-    echo "skip  $short exempt author <$author>: $subject"
+  if printf '%s\n' "$author" | grep -Eqi -- "$exempt" \
+     && printf '%s\n' "$committer" | grep -Eqi -- "$exempt_committer"; then
+    echo "skip  $short exempt bot <$author> committed by <$committer>: $subject"
     continue
   fi
   ok=0
