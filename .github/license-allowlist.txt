@@ -1,0 +1,25 @@
+# Licenses accepted for dependencies, from docs/third-party-code-policy.md ("Allowed" and
+# "Allowed with care" classes). Names are SPDX identifiers. go-licenses and
+# scripts/check-npm-licenses.py both read this file.
+#
+# Anything not listed fails the license job: GPL, AGPL, SSPL, BUSL, Commons Clause,
+# non-commercial and "no license". To accept a new license, change this file in a pull
+# request that also records the decision in NOTICE or docs/third-party-code-policy.md.
+Apache-2.0
+MIT
+BSD-2-Clause
+BSD-3-Clause
+ISC
+Unlicense
+CC0-1.0
+0BSD
+# Allowed with care: copyleft per file. Changes to MPL files must be published under MPL.
+MPL-2.0
+# Data package (caniuse-lite, a build-time dev dependency of the web app). Not linked into a binary.
+CC-BY-4.0
+# Added for earthworm (src/heartbeat-visualizer, build-time dependencies of react-scripts). All permissive.
+# BlueOak-1.0.0: jackspeak, package-json-from-dist, path-scurry, sax. Python-2.0: argparse.
+BlueOak-1.0.0
+Python-2.0
+# esprima 1.2.x declares the bare string "BSD" (BSD-2-Clause text). Reaches the tree only through jsonpath.
+BSD

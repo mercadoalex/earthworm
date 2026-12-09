@@ -1,0 +1,26 @@
+# Dependabot proposes updates; it never merges. Actions are pinned by SHA with a version comment,
+# and Dependabot rewrites both. Review each pull request like any other change.
+# Go modules: one entry per go.mod directory.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: npm
+    directory: /src/heartbeat-visualizer
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
