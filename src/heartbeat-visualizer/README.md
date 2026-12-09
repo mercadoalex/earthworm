@@ -54,6 +54,14 @@ To learn React, check out the [React documentation](https://reactjs.org/).
 - Heartbeat data is animated using React state and Recharts.
 - The chart will only advance to the next dataset after all lines are fully rendered.
 
+## Authentication
+
+The Earthworm server requires a bearer token with the `read` role (see `docs/security.md`). Enter it in the "Read token" field in the
+header and choose "Save token". The token is stored in `sessionStorage` only (cleared when the tab closes or when you choose "Log out"),
+is sent as an `Authorization: Bearer` header for REST calls and as a `bearer.<token>` WebSocket subprotocol, and is never put in a URL or
+logged. On a 401/403 the dashboard shows a message, stops reconnecting and prompts for a token again. When the server runs with
+`EARTHWORM_AUTH=disabled` on loopback, no token is needed.
+
 ## Troubleshooting
 
 If you encounter issues with chart rendering, ensure you have removed all Chart.js code and dependencies, and that Recharts is installed:

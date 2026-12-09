@@ -4,6 +4,7 @@ import HeartbeatChart from './HeartbeatChart';
 import Footer from './Footer';
 import ClusterSelector from './ClusterSelector';
 import { clusters } from './config';
+import AuthBar from './auth/AuthBar';
 import { ViewProvider } from './contexts/ViewContext';
 
 const App: React.FC = () => {
@@ -27,6 +28,7 @@ const App: React.FC = () => {
             selectedIndex={selectedClusterIdx}
             onSelect={setSelectedClusterIdx}
           />
+          <AuthBar />
         </header>
         <main className="App-main" role="main">
           <HeartbeatChart cluster={selectedCluster} />

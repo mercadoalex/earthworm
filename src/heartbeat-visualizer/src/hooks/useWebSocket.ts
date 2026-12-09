@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { config } from '../config';
+import { getToken, subscribe, wsProtocols, reportAuthFailure } from '../auth/tokenStore';
 import type { WebSocketMessage, EnrichedKernelEvent, CausalChainMessage, PredictionMessage } from '../types/heartbeat';
 
-export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
+export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'auth_required';
 
 export interface UseWebSocketReturn {
   status: ConnectionStatus;
@@ -32,16 +33,21 @@ export function useWebSocket(url: string = config.wsEndpoint): UseWebSocketRetur
   const failureCountRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unmountedRef = useRef(false);
+  const [token, setTokenState] = useState<string | null>(getToken());
+
+  useEffect(() => subscribe(() => setTokenState(getToken())), []);
 
   const connect = useCallback(() => {
     if (unmountedRef.current) return;
 
     setStatus('connecting');
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, wsProtocols());
     wsRef.current = ws;
+    let opened = false;
 
     ws.onopen = () => {
       if (unmountedRef.current) return;
+      opened = true;
       failureCountRef.current = 0;
       setStatus('connected');
     };
@@ -71,6 +77,14 @@ export function useWebSocket(url: string = config.wsEndpoint): UseWebSocketRetur
 
     ws.onclose = () => {
       if (unmountedRef.current) return;
+      // A token was sent but the handshake never completed: the server most likely rejected it
+      // (401/403 cannot be read from a browser WebSocket). Do not retry; the user must enter a
+      // token again, which reconnects.
+      if (!opened && getToken() !== null) {
+        setStatus('auth_required');
+        reportAuthFailure();
+        return;
+      }
       setStatus('disconnected');
       if (failureCountRef.current >= config.reconnect.maxRetries) {
         console.warn(`WebSocket: gave up after ${config.reconnect.maxRetries} retries. Start the Go server and refresh to reconnect.`);
@@ -84,7 +98,7 @@ export function useWebSocket(url: string = config.wsEndpoint): UseWebSocketRetur
     ws.onerror = () => {
       // onclose will fire after onerror, triggering reconnect
     };
-  }, [url]);
+  }, [url, token]);
 
   useEffect(() => {
     unmountedRef.current = false;

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { authFetch } from '../auth/authFetch';
 import { config } from '../config';
 import type { ConnectionRecord, WebSocketMessage } from '../types/heartbeat';
 
@@ -13,7 +14,7 @@ const NetworkTopologyView: React.FC<NetworkTopologyViewProps> = ({ wsLastMessage
 
   const fetchTopology = useCallback(async () => {
     try {
-      const res = await fetch(`${config.apiBaseUrl}/api/network/topology`);
+      const res = await authFetch(`${config.apiBaseUrl}/api/network/topology`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: ConnectionRecord[] = await res.json();
       setConnections(data);
