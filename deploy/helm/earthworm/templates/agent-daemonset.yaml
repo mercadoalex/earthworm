@@ -52,7 +52,12 @@ spec:
               value: "{{ .Values.ebpf.ringBufferSizeKB }}"
             - name: EARTHWORM_SERVER_URL
               value: "http://earthworm-server.{{ .Values.namespace }}.svc.cluster.local:8080"
+            - name: EARTHWORM_AGENT_TOKEN_FILE
+              value: /etc/earthworm/agent-token/token
           volumeMounts:
+            - name: agent-token
+              mountPath: /etc/earthworm/agent-token
+              readOnly: true
             - name: cgroup
               mountPath: /sys/fs/cgroup
               readOnly: true
@@ -62,6 +67,10 @@ spec:
           resources:
             {{- toYaml .Values.agent.resources | nindent 12 }}
       volumes:
+        - name: agent-token
+          secret:
+            secretName: {{ required "agent.auth.existingSecret is required: the server rejects events without an ingest token (see docs/security.md)" .Values.agent.auth.existingSecret }}
+            defaultMode: 0400
         - name: cgroup
           hostPath:
             path: /sys/fs/cgroup

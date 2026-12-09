@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -137,8 +139,50 @@ func (h *Hub) BroadcastTopologyUpdate(record ConnectionRecord) {
 	h.broadcast <- data
 }
 
+// wsAllowedOrigins is set at startup from the CORS configuration (see setWSOrigins).
+var (
+	wsOriginsMu     sync.RWMutex
+	wsAllowedOrigin = map[string]bool{}
+	wsAllowAll      bool
+)
+
+// setWSOrigins sets which browser origins may open a WebSocket. A request from the server's own
+// host is always allowed, and so is a request with no Origin header (not a browser).
+func setWSOrigins(origins []string) {
+	wsOriginsMu.Lock()
+	defer wsOriginsMu.Unlock()
+	wsAllowedOrigin = map[string]bool{}
+	wsAllowAll = false
+	for _, o := range origins {
+		o = strings.TrimSpace(o)
+		switch o {
+		case "":
+		case "*":
+			wsAllowAll = true
+		default:
+			wsAllowedOrigin[o] = true
+		}
+	}
+}
+
+// checkWSOrigin rejects a cross-site WebSocket from a page the operator did not allow.
+func checkWSOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	wsOriginsMu.RLock()
+	defer wsOriginsMu.RUnlock()
+	if wsAllowAll || wsAllowedOrigin[origin] {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && strings.EqualFold(u.Host, r.Host)
+}
+
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	CheckOrigin:  checkWSOrigin,
+	Subprotocols: []string{"earthworm.v1"},
 }
 
 // ServeWS handles WebSocket upgrade requests.

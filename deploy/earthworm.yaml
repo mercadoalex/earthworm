@@ -100,6 +100,14 @@ spec:
               value: "256"
             - name: EARTHWORM_SERVER_URL
               value: "http://earthworm-server.earthworm-system.svc.cluster.local:8080"
+            # The ingest token the server requires. Create the Secret first:
+            #   kubectl -n earthworm-system create secret generic earthworm-agent-token --from-file=token=./agent-token.txt
+            - name: EARTHWORM_AGENT_TOKEN_FILE
+              value: /etc/earthworm/agent-token/token
+          volumeMounts:
+            - name: agent-token
+              mountPath: /etc/earthworm/agent-token
+              readOnly: true
           resources:
             limits:
               cpu: "200m"
@@ -107,6 +115,11 @@ spec:
             requests:
               cpu: "100m"
               memory: "25Mi"
+      volumes:
+        - name: agent-token
+          secret:
+            secretName: earthworm-agent-token
+            defaultMode: 0400
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -136,6 +149,11 @@ spec:
             - containerPort: 8080
               name: http
           env:
+            # Credentials (SHA-256 of each token, with its role). The server refuses to start without
+            # them. See docs/security.md. Create the Secret first:
+            #   kubectl -n earthworm-system create secret generic earthworm-tokens --from-file=tokens.json=./tokens.json
+            - name: EARTHWORM_TOKENS_FILE
+              value: /etc/earthworm/auth/tokens.json
             - name: EARTHWORM_STORE
               valueFrom:
                 configMapKeyRef:
@@ -161,6 +179,10 @@ spec:
                 configMapKeyRef:
                   name: earthworm-config
                   key: replayRetentionHours
+          volumeMounts:
+            - name: auth
+              mountPath: /etc/earthworm/auth
+              readOnly: true
           resources:
             limits:
               cpu: "500m"
@@ -168,6 +190,11 @@ spec:
             requests:
               cpu: "250m"
               memory: "128Mi"
+      volumes:
+        - name: auth
+          secret:
+            secretName: earthworm-tokens
+            defaultMode: 0400
 ---
 apiVersion: apps/v1
 kind: Deployment

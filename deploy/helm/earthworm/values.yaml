@@ -6,6 +6,9 @@ ebpf:
 
 agent:
   image: earthworm/agent:latest
+  auth:
+    # Name of a Secret with the key "token": the ingest token the server accepts. Required.
+    existingSecret: ""
   nodeSelector: {}
   tolerations: []
   resources:
@@ -19,6 +22,9 @@ agent:
 server:
   replicas: 1
   image: earthworm/server:latest
+  auth:
+    # Name of a Secret with the key "tokens.json": a JSON list of {id, role, sha256}. Required.
+    existingSecret: ""
   store: memory
   warningThreshold: 10
   criticalThreshold: 40

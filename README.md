@@ -195,6 +195,11 @@ The delivery mechanism for the eBPF program will use a **Kubernetes DaemonSet**.
 ## Conclusion
 The Earthworm project provides a comprehensive solution for monitoring Kubernetes cluster health through innovative use of eBPF technology. By visualizing heartbeat data, users can gain insights into the performance and reliability of their Kubernetes environments. This project serves as an educational resource for understanding eBPF, Kubernetes, and modern web application development.
 
+## Security
+
+The server and agent authenticate every data path with role-separated bearer tokens, and the server refuses to start without them.
+See [docs/security.md](docs/security.md).
+
 ## License
 This project is licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 The kernel-side eBPF programs under `src/ebpf/` keep the SPDX licenses in their headers (GPL-2.0, or GPL-2.0 OR BSD-3-Clause), which the Linux kernel requires.
