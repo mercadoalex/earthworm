@@ -4,6 +4,7 @@ import { buildSwimSegments } from '../utils/timelineUtils';
 import { getStatusColor } from '../utils/chartUtils';
 import { getNodeAnomalies } from '../utils/chartUtils';
 import { config } from '../config';
+import { authFetch } from '../auth/authFetch';
 
 // Feature: realistic-data-and-visualizations
 
@@ -301,7 +302,7 @@ const TimelineView: React.FC<TimelineViewProps> = ({ leasesData, ebpfEvents, cau
               try {
                 const from = new Date(gapDetail.segment.start).toISOString();
                 const to = new Date(gapDetail.segment.end).toISOString();
-                const resp = await fetch(
+                const resp = await authFetch(
                   `${config.apiBaseUrl}/api/replay?node=${encodeURIComponent(gapDetail.segment.nodeName)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
                 );
                 if (resp.ok) {

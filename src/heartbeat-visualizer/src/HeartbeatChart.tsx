@@ -7,6 +7,7 @@ import { hasDeath, hasWarning } from './utils/chartUtils';
 import { useHeartbeatData } from './hooks/useHeartbeatData';
 import { useEbpfData } from './hooks/useEbpfData';
 import { useWebSocket } from './hooks/useWebSocket';
+import type { ConnectionStatus as ConnectionStatusType } from './hooks/useWebSocket';
 import { useLiveEvents } from './hooks/useLiveEvents';
 import { useViewContext } from './contexts/ViewContext';
 import type { EbpfEvent, Alert, WebSocketMessage, HeartbeatEvent, ChartDataPoint } from './types/heartbeat';
@@ -118,13 +119,14 @@ const EbpfMarkerShape: React.FC<EbpfMarkerShapeProps> = ({ cx, cy, payload, hove
 
 // --- Connection status indicator ---
 interface ConnectionStatusProps {
-  status: 'connecting' | 'connected' | 'disconnected';
+  status: ConnectionStatusType;
 }
 
 const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ status }) => {
   if (status === 'connected') return null;
   const color = status === 'connecting' ? config.colors.warning : config.colors.death;
-  const label = status === 'connecting' ? 'Connecting...' : 'Disconnected';
+  const label =
+    status === 'connecting' ? 'Connecting...' : status === 'auth_required' ? 'Authentication required' : 'Disconnected';
   return (
     <div
       role="status"

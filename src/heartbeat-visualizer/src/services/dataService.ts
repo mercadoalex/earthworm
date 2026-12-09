@@ -1,3 +1,4 @@
+import { authFetch } from '../auth/authFetch';
 import { config } from '../config';
 import type {
   HeartbeatEvent,
@@ -16,7 +17,7 @@ export async function fetchHeartbeats(from?: Date, to?: Date): Promise<Heartbeat
   const query = params.toString();
   const url = `${config.apiBaseUrl}/api/heartbeats${query ? `?${query}` : ''}`;
 
-  const res = await fetch(url);
+  const res = await authFetch(url);
   if (!res.ok) {
     throw new Error(`Failed to fetch heartbeats: ${res.status}`);
   }
@@ -24,7 +25,8 @@ export async function fetchHeartbeats(from?: Date, to?: Date): Promise<Heartbeat
 }
 
 /**
- * Post a heartbeat event to the API.
+ * Post a heartbeat event to the API. Uses plain fetch: ingest needs an ingest token, which the
+ * dashboard must not hold, so the read token is not attached.
  */
 export async function postHeartbeat(event: HeartbeatEvent): Promise<void> {
   const res = await fetch(`${config.apiBaseUrl}/api/heartbeat`, {

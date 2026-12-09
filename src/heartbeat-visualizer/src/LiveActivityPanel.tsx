@@ -9,7 +9,7 @@ export type LiveEvent =
 
 interface LiveActivityPanelProps {
   events: LiveEvent[];
-  wsStatus: 'connecting' | 'connected' | 'disconnected';
+  wsStatus: 'connecting' | 'connected' | 'disconnected' | 'auth_required';
 }
 
 const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({ events, wsStatus }) => {
