@@ -1,0 +1,9 @@
+Earthworm
+Copyright 2026 Alejandro Mercado Peña
+
+This product includes software developed by Alejandro Mercado Peña
+(https://github.com/mercadoalex).
+
+Kernel-side eBPF programs under src/ebpf/ are licensed as stated in their SPDX headers
+(GPL-2.0, or GPL-2.0 OR BSD-3-Clause). The Linux kernel requires a GPL-compatible license
+for programs that use GPL-only helpers. Every other file is licensed under Apache-2.0.
