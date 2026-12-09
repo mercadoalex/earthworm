@@ -1,0 +1,7 @@
+# gitleaks configuration. Extends the default ruleset; only known test vectors are allowed.
+# Each allowlist entry must name the file AND the exact value, so a real secret added to the same
+# file is still reported. Do not allowlist whole directories or generic patterns.
+title = "earthworm gitleaks config"
+
+[extend]
+useDefault = true

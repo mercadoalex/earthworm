@@ -1,0 +1,243 @@
+# Supply-chain checks (F1.12). Every job is blocking except where a comment says otherwise.
+#
+#   script-tests  unit tests of the helper scripts and validation of the exceptions file
+#   govulncheck   called vulnerabilities in Go dependencies and the standard library
+#   npm-audit     high and critical advisories in the heartbeat-visualizer lockfile
+#   secrets       gitleaks over the full git history and the working tree
+#   licenses      Go (go-licenses) and npm dependencies against .github/license-allowlist.txt
+#   dco           Signed-off-by on every commit of a pull request
+#   sbom          CycloneDX SBOM, uploaded as an artifact and attached to releases
+#
+# Exceptions live in .github/security-exceptions.yml and expire (scripts/vuln_gate.py). Each needs a
+# finding id, a reason, an owner and an expiry at most 90 days ahead.
+# Helper scripts live in scripts/ and have unit tests (scripts/tests). Reference implementation: mercadoalex/titanops.
+name: Supply chain
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 5 * * 1" # Mondays 05:41 UTC: new advisories land without a code change
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: supply-chain-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Tool versions. Change a version and its checksum together, in one reviewed pull request.
+  GO_VERSION: "1.26" # latest 1.26.x patch, so standard-library fixes arrive without an edit
+  NODE_VERSION: "22"
+  GOVULNCHECK_VERSION: v1.10.0
+  GO_LICENSES_VERSION: v1.6.0
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+  SYFT_VERSION: "1.57.2"
+  SYFT_SHA256: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b # syft_1.57.2_linux_amd64.tar.gz
+
+jobs:
+  script-tests:
+    name: Helper scripts and exceptions file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Unit tests
+        run: |
+          set -euo pipefail
+          python3 scripts/tests/test_scripts.py
+          bash scripts/tests/test-check-dco.sh
+          bash scripts/tests/test-install-verified.sh
+
+      - name: Exceptions file is valid and none has expired
+        run: python3 scripts/vuln_gate.py check
+
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Install govulncheck
+        run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+
+      - name: Scan every Go module
+        run: scripts/govulncheck-all.sh
+
+  npm-audit:
+    name: npm audit (heartbeat-visualizer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Audit the lockfile
+        working-directory: src/heartbeat-visualizer
+        # npm exits 1 when it finds anything, so the verdict comes from the gate below.
+        # A failed audit (registry unreachable) writes an error object that the gate rejects.
+        run: npm audit --json --audit-level=high > "$RUNNER_TEMP/npm-audit.json" || true
+
+      - name: Gate on high and critical advisories
+        run: python3 scripts/vuln_gate.py gate npm-audit "$RUNNER_TEMP/npm-audit.json"
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks (pinned release, verified checksum)
+        run: |
+          scripts/install-verified.sh \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            "$GITLEAKS_SHA256" gitleaks
+
+      - name: Scan the full history
+        run: gitleaks git --config .gitleaks.toml --redact --no-banner --exit-code 1 .
+
+      - name: Scan the working tree
+        run: gitleaks dir --config .gitleaks.toml --redact --no-banner --exit-code 1 .
+
+  licenses:
+    name: License scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Install go-licenses
+        run: go install "github.com/google/go-licenses@${GO_LICENSES_VERSION}"
+
+      - name: Go dependencies
+        env:
+          # Our own modules have no license file of their own: the repository LICENSE covers them.
+          OWN_MODULE_PREFIX: "earthworm"
+        run: scripts/go-licenses-all.sh
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install the visualizer dependencies (no lifecycle scripts)
+        working-directory: src/heartbeat-visualizer
+        # react-scripts 5 declares peer typescript ^3 || ^4 while the project uses 5, hence --legacy-peer-deps.
+        run: npm ci --ignore-scripts --legacy-peer-deps
+
+      - name: npm dependencies
+        run: python3 scripts/check-npm-licenses.py src/heartbeat-visualizer/package-lock.json .github/license-allowlist.txt
+
+  dco:
+    name: DCO sign-off
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check Signed-off-by on every commit of the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-dco.sh "$BASE_SHA" "$HEAD_SHA"
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install syft (pinned release, verified checksum)
+        run: |
+          scripts/install-verified.sh \
+            "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" \
+            "$SYFT_SHA256" syft
+
+      - name: Generate the SBOM
+        env:
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          set -euo pipefail
+          mkdir -p sbom
+          syft scan dir:. --source-name "${GITHUB_REPOSITORY##*/}" --source-version "$GITHUB_SHA" \
+            --exclude './sbom/**' -o cyclonedx-json=sbom/sbom.cdx.json
+          python3 -c 'import json,sys; d=json.load(open("sbom/sbom.cdx.json")); n=len(d["components"]); print("components:", n); sys.exit(0 if n else 1)'
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 90
+
+  sbom-release:
+    name: Attach SBOM to the release
+    if: ${{ github.event_name == 'release' }}
+    needs: sbom
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # upload one asset to this release; nothing else in this workflow can write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom-cyclonedx
+
+      - name: Upload sbom.cdx.json to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" sbom.cdx.json --clobber --repo "$GITHUB_REPOSITORY"

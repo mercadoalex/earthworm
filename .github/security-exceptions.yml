@@ -1,0 +1,98 @@
+# Expiring vulnerability exceptions, enforced by scripts/vuln_gate.py.
+#
+# Rules
+#   - One entry per finding id and tool. No wildcards, no blanket ignores.
+#   - Required fields: id, tool, reason, owner, expires (YYYY-MM-DD, at most 90 days ahead).
+#   - Once `expires` passes, the supply-chain workflow fails until the finding is fixed
+#     or the entry is renewed in a pull request with a new reason.
+#   - Delete the entry as soon as the fix lands. The gate warns about entries that match nothing.
+#   - tool is one of: govulncheck, npm-audit, cargo-audit, ids.
+#
+# The jobs that read this file are described at the top of .github/workflows/supply-chain.yml.
+exceptions:
+  # src/heartbeat-visualizer: every remaining high or critical advisory sits in the dependency tree of
+  # react-scripts 5.0.1 (Create React App, unmaintained): webpack-dev-server (websocket-driver,
+  # webpack-dev-middleware), the CSS/SVG build chain (postcss, svgo, nth-check) and serialize-javascript.
+  # They run on the developer machine or the build runner, not in the served bundle. CI does not build
+  # the visualizer today. The lockfile-only `npm audit fix` already cleared 63 other advisories.
+  # The real fix is moving off react-scripts (Vite or similar), a separate change with its own review.
+  - id: GHSA-2p49-hgcm-8545
+    tool: npm-audit
+    reason: "svgo via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-5c6j-r48x-rmvq
+    tool: npm-audit
+    reason: "serialize-javascript via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-6g55-p6wh-862q
+    tool: npm-audit
+    reason: "postcss via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-7487-9gcw-9w8w
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-9g4r-f5gq-qjrr
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-c4gv-fww2-jp3r
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-g84c-rxfj-3j2c
+    tool: npm-audit
+    reason: "webpack-dev-middleware via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-j7r2-xppq-m353
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-mxfr-rg9v-vp3c
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-pgmr-8h6h-x8vv
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-qpx9-hpmf-5gmw
+    tool: npm-audit
+    reason: "underscore via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-r28c-9q8g-f849
+    tool: npm-audit
+    reason: "postcss via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-rp65-9cf3-cjxr
+    tool: npm-audit
+    reason: "nth-check via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-v36f-rjg3-3v46
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-v674-7268-hvqh
+    tool: npm-audit
+    reason: "websocket-driver via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-w27v-7q3p-w38r
+    tool: npm-audit
+    reason: "svgo via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
