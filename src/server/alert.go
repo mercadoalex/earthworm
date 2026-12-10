@@ -13,7 +13,12 @@ type AlertDispatcher struct {
 	webhookURL  string
 	wsBroadcast func(Alert)
 	httpClient  *http.Client
+	// events is the optional neutral event publisher. Nil (the default) means disabled.
+	events interface{ Publish(Alert) }
 }
+
+// SetEventPublisher sets the neutral event publisher. It must not be a nil pointer.
+func (d *AlertDispatcher) SetEventPublisher(p interface{ Publish(Alert) }) { d.events = p }
 
 // NewAlertDispatcher creates a new dispatcher.
 func NewAlertDispatcher(webhookURL string, wsBroadcast func(Alert)) *AlertDispatcher {
@@ -29,6 +34,11 @@ func (d *AlertDispatcher) Dispatch(alert Alert) {
 	// Always broadcast to WebSocket clients
 	if d.wsBroadcast != nil {
 		d.wsBroadcast(alert)
+	}
+
+	// Neutral event (disabled by default). Publish never blocks and never fails the alert.
+	if d.events != nil {
+		d.events.Publish(alert)
 	}
 
 	// Send to webhook if configured

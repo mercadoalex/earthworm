@@ -11,8 +11,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"earthworm/src/kubernetes"
@@ -279,6 +281,26 @@ func main() {
 	// Initialize anomaly detector and alert dispatcher
 	detector = NewAnomalyDetector(store, cfg.WarningThresholdS, cfg.CriticalThresholdS)
 	dispatcher = NewAlertDispatcher(cfg.WebhookURL, hub.BroadcastAlert)
+	// Neutral titanops events: disabled unless TITANOPS_EVENTS_MODE is set. An unknown
+	// mode stops the start (fail closed).
+	pub, err := setupNeutralEvents(os.Getenv)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Earthworm: %v\n", err)
+		log.Fatalf("neutral events: %v", err)
+	}
+	if pub != nil {
+		dispatcher.SetEventPublisher(pub)
+		// Drain queued events on SIGINT or SIGTERM. Only done when events are enabled,
+		// so the default shutdown behavior is unchanged.
+		sigs := make(chan os.Signal, 1)
+		signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+		go func() {
+			<-sigs
+			pub.Close()
+			os.Exit(0)
+		}()
+		log.Printf("Neutral events enabled (unauthenticated, not wired end to end until F3)")
+	}
 
 	// Initialize eBPF components (causal chain builder, prediction engine, replay store)
 	chainBuilder = NewCausalChainBuilder(store, hub)
