@@ -32,7 +32,7 @@ concurrency:
 
 env:
   # Tool versions. Change a version and its checksum together, in one reviewed pull request.
-  GO_VERSION: "1.26" # latest 1.26.x patch, so standard-library fixes arrive without an edit
+  GO_VERSION: "1.26.12" # exact patched toolchain (fixes GO-2026-7049, 7051, 7052); raise on each stdlib advisory
   NODE_VERSION: "22"
   GOVULNCHECK_VERSION: v1.10.0
   GO_LICENSES_VERSION: v1.6.0
