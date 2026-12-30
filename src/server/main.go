@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"earthworm/src/kubernetes"
+	"earthworm/src/neutral"
 )
 
 // Global store, config, hub, anomaly detector, alert dispatcher, and eBPF components.
@@ -299,7 +300,12 @@ func main() {
 			pub.Close()
 			os.Exit(0)
 		}()
-		log.Printf("Neutral events enabled (unauthenticated, not wired end to end until F3)")
+		if neutral.Mode(strings.TrimSpace(os.Getenv(neutral.EnvMode))) == neutral.ModeGRPC {
+			// Nothing has connected yet: the handshake happens on the first event.
+			log.Printf("Neutral events: mTLS agent channel configured")
+		} else {
+			log.Printf("Neutral events enabled (unauthenticated, not wired end to end until F3)")
+		}
 	}
 
 	// Initialize eBPF components (causal chain builder, prediction engine, replay store)

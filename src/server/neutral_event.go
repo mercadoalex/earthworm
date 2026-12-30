@@ -35,7 +35,9 @@ import (
 //
 // Causal chains (CausalChain) are not mapped: OnNotReady has no production caller yet.
 //
-// Trust: always unauthenticated. Channel identity comes with F3.8.
+// Trust: events are built with trust_level unauthenticated and no module claim beyond the
+// mapper's own source. In the grpc mode they are sent over the mTLS agent channel without any
+// module or trust level claim, and the core sets both from the client certificate.
 
 const (
 	eventTypeHeartbeatGap = "earthworm.heartbeat.gap"
@@ -237,7 +239,7 @@ func (p *neutralPublisher) Publish(a Alert) {
 // on a nil publisher.
 func (p *neutralPublisher) Close() {
 	if p != nil {
-		p.async.Close()
+		p.async.CloseTimeout(neutral.DrainTimeout)
 	}
 }
 
