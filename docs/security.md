@@ -109,8 +109,60 @@ Earthworm can emit the heartbeat gap alert as a neutral TitanOps event (see
 The mode is `disabled` by default, so there is no new network egress. In `http` mode the
 emitter needs an `https` URL (or loopback `http`) and a bearer token file, sends nothing
 without a token, and does not follow redirects. Events carry `trust_level: unauthenticated`
-until the gateway authenticates the channel (⚪ planned, F3.8). Free text is sanitized and an
+in those modes. `grpc` mode uses mTLS and the core sets the trust level (see below). Free text is sanitized and an
 event that still trips the secret screen is dropped.
+
+### `grpc` mode (mTLS agent channel)
+
+`TITANOPS_EVENTS_MODE=grpc` sends events over the titanops agent channel (see `docs/agent-channel.md` in the
+[titanops repository](https://github.com/mercadoalex/titanops)). It uses the reference client
+`shared/titanops-agentchannel/client`. The emitter lives in the server only (`AlertDispatcher.Dispatch`). The agent emits nothing
+and gets no certificate.
+
+| Variable | Meaning |
+|---|---|
+| `TITANOPS_EVENTS_GRPC_ADDRESS` | Core `host:port`, no scheme. Required. |
+| `TITANOPS_EVENTS_GRPC_SERVER_NAME` | Name the core server certificate must match. Required, not empty. |
+| `TITANOPS_EVENTS_GRPC_CERT_FILE` | Client certificate (PEM). Required. |
+| `TITANOPS_EVENTS_GRPC_KEY_FILE` | Client private key (PEM). Required. |
+| `TITANOPS_EVENTS_GRPC_CA_FILE` | CA that signed the core server certificate. Required. |
+
+- **Identity comes only from the client certificate.** Earthworm sends no token and never sets the module or the trust level.
+  The core maps the URI SAN `spiffe://<trust-domain>/ns/<namespace>/sa/<serviceaccount>` to a module and sets `source.module`
+  and `trust_level` itself. Whatever Earthworm puts in those fields is ignored.
+- **Kubernetes identity.** The server pod runs as service account `earthworm` in `earthworm-system`, so the SAN is
+  `spiffe://<trust-domain>/ns/earthworm-system/sa/earthworm`. The agent DaemonSet shares the service account but does not
+  mount the Secret. On the core, set `TITANOPS_INGEST_GRPC_IDENTITIES=earthworm-system/earthworm=earthworm` (format
+  `namespace/serviceaccount=module`, no trust domain) and the trust domain in `TITANOPS_INGEST_GRPC_TRUST_DOMAIN`.
+- **TLS 1.3 only.** The client refuses a server that offers 1.2 or lower.
+- **Server verification.** The server certificate must chain to the CA file and match the server name. There is no
+  `InsecureSkipVerify` and no plaintext fallback.
+- **Reload.** The certificate and key files are read again for every new connection, so a renewed Secret needs no restart.
+- **Fail closed at start.** A missing variable or an unusable file stops the startup. The message names the variable and never
+  prints values or paths.
+- **Proxy.** The client is created with `DisableProxy`: `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` are ignored and the
+  connection goes straight to the core.
+- **Queue and drops.** Queue of 64, one worker, non-blocking. When the queue is full the event is dropped and counted.
+- **Retry.** At most 3 attempts per event with the same event id. The wait between attempts uses full jitter: the delay before
+  jitter starts at 500 ms and doubles up to a cap of 5 s, and the sleep is uniform in [0, delay). Only stream errors and
+  `RATE_LIMITED`, `OVERLOADED` and `UNAVAILABLE` are retried. `Accepted` and `DUPLICATE` count as success. The per-event
+  deadline is 30 s.
+- **Permanent rejects.** Any other reason code is sent once, never retried, counted by code and logged as the code only.
+- **Reconnect gate.** After a stream error, new events fail fast without touching the network. The gate uses equal jitter: the
+  delay before jitter starts at 1 s and doubles up to a cap of 60 s, and the gate stays closed for a time uniform in
+  [delay/2, delay). It resets on success.
+- **Drain.** On SIGINT or SIGTERM the server waits at most 5 s (`CloseTimeout`) for the queue, then cancels the send in flight
+  and drops the rest.
+- **Startup log.** The server logs `mTLS agent channel configured`. That means configured, not authenticated: nothing has
+  been handshaked at that point.
+
+Chart: `server.titanopsEvents.grpc.*` (off by default; the Secret needs `tls.crt`, `tls.key` and `ca.crt`). See
+[`examples/earthworm-client-certificate.yaml`](examples/earthworm-client-certificate.yaml) for the client `Certificate`, the
+RBAC warning for the issuer and the egress NetworkPolicy note. The default render of the chart and `deploy/earthworm.yaml` are
+unchanged: no volume, no variables, no new Role.
+
+Status: 🟡 built and tested against the in-process reference server (`titanops-agentchannel`), not run against a real
+cluster. The kind test is pending.
 
 ## Not covered yet
 

@@ -53,10 +53,31 @@ spec:
                 configMapKeyRef:
                   name: earthworm-config
                   key: replayRetentionHours
+            {{- with .Values.server.titanopsEvents.grpc }}
+            {{- if .enabled }}
+            - name: TITANOPS_EVENTS_MODE
+              value: grpc
+            - name: TITANOPS_EVENTS_GRPC_ADDRESS
+              value: {{ required "server.titanopsEvents.grpc.address is required when grpc is enabled" .address | quote }}
+            - name: TITANOPS_EVENTS_GRPC_SERVER_NAME
+              value: {{ required "server.titanopsEvents.grpc.serverName is required when grpc is enabled" .serverName | quote }}
+            - name: TITANOPS_EVENTS_GRPC_CERT_FILE
+              value: {{ .mountPath }}/tls.crt
+            - name: TITANOPS_EVENTS_GRPC_KEY_FILE
+              value: {{ .mountPath }}/tls.key
+            - name: TITANOPS_EVENTS_GRPC_CA_FILE
+              value: {{ .mountPath }}/ca.crt
+            {{- end }}
+            {{- end }}
           volumeMounts:
             - name: auth
               mountPath: /etc/earthworm/auth
               readOnly: true
+            {{- if .Values.server.titanopsEvents.grpc.enabled }}
+            - name: titanops-client
+              mountPath: {{ .Values.server.titanopsEvents.grpc.mountPath }}
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.server.resources | nindent 12 }}
       volumes:
@@ -64,3 +85,9 @@ spec:
           secret:
             secretName: {{ required "server.auth.existingSecret is required: the server refuses to start without credentials (see docs/security.md)" .Values.server.auth.existingSecret }}
             defaultMode: 0400
+        {{- if .Values.server.titanopsEvents.grpc.enabled }}
+        - name: titanops-client
+          secret:
+            secretName: {{ required "server.titanopsEvents.grpc.existingSecret is required when grpc is enabled" .Values.server.titanopsEvents.grpc.existingSecret }}
+            defaultMode: 0400
+        {{- end }}

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -458,5 +459,180 @@ func TestHelmRBACResourcesForAgent(t *testing.T) {
 	}
 	if !strings.Contains(content, "pods") {
 		t.Error("rbac.yaml must grant access to pods")
+	}
+}
+
+// helmBinary finds helm for the render tests. Without it those tests are skipped, the text tests still run.
+func helmBinary(t *testing.T) string {
+	t.Helper()
+	if p, err := exec.LookPath("helm"); err == nil {
+		return p
+	}
+	if _, err := os.Stat("/projects/sandbox/.tools/helm"); err == nil {
+		return "/projects/sandbox/.tools/helm"
+	}
+	t.Skip("helm is not installed")
+	return ""
+}
+
+func helmRender(t *testing.T, extra ...string) (string, error) {
+	t.Helper()
+	chart := filepath.Join(filepath.Dir(templatesDir()))
+	args := append([]string{"template", "e", chart,
+		"--set", "server.auth.existingSecret=a", "--set", "agent.auth.existingSecret=b"}, extra...)
+	out, err := exec.Command(helmBinary(t), args...).CombinedOutput()
+	return string(out), err
+}
+
+var grpcOn = []string{
+	"--set", "server.titanopsEvents.grpc.enabled=true",
+	"--set", "server.titanopsEvents.grpc.address=core.titanops.svc:9443",
+	"--set", "server.titanopsEvents.grpc.serverName=core.titanops.svc",
+	"--set", "server.titanopsEvents.grpc.existingSecret=earthworm-agent-channel-client-tls",
+}
+
+// helmDoc returns the rendered document with the given kind and name.
+func helmDoc(t *testing.T, rendered, kind, name string) string {
+	t.Helper()
+	for _, d := range strings.Split(rendered, "\n---\n") {
+		if strings.Contains(d, "kind: "+kind+"\n") && strings.Contains(d, "name: "+name+"\n") {
+			return d
+		}
+	}
+	t.Fatalf("no %s %s in the rendered chart", kind, name)
+	return ""
+}
+
+func TestGRPCValuesDefaultOff(t *testing.T) {
+	data, err := os.ReadFile(valuesFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Server struct {
+			TitanopsEvents struct {
+				GRPC struct {
+					Enabled        bool   `yaml:"enabled"`
+					Address        string `yaml:"address"`
+					ServerName     string `yaml:"serverName"`
+					ExistingSecret string `yaml:"existingSecret"`
+					MountPath      string `yaml:"mountPath"`
+				} `yaml:"grpc"`
+			} `yaml:"titanopsEvents"`
+		} `yaml:"server"`
+	}
+	if err := yaml.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	g := v.Server.TitanopsEvents.GRPC
+	if g.Enabled || g.Address != "" || g.ServerName != "" || g.ExistingSecret != "" {
+		t.Errorf("grpc must be off with empty settings by default, got %+v", g)
+	}
+	if g.MountPath != "/etc/earthworm/titanops" {
+		t.Errorf("default mountPath = %q", g.MountPath)
+	}
+}
+
+func TestGRPCOffRendersNoCertificateWiring(t *testing.T) {
+	out, err := helmRender(t)
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	for _, s := range []string{"TITANOPS_", "titanops-client", "agent-channel"} {
+		if strings.Contains(out, s) {
+			t.Errorf("default render must not contain %q", s)
+		}
+	}
+}
+
+func TestGRPCOnRendersServerWiring(t *testing.T) {
+	out, err := helmRender(t, grpcOn...)
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+	srv := helmDoc(t, out, "Deployment", "earthworm-server")
+	for _, want := range []string{
+		"name: TITANOPS_EVENTS_MODE\n              value: grpc",
+		"TITANOPS_EVENTS_GRPC_ADDRESS", "core.titanops.svc:9443",
+		"TITANOPS_EVENTS_GRPC_SERVER_NAME",
+		"value: /etc/earthworm/titanops/tls.crt",
+		"value: /etc/earthworm/titanops/tls.key",
+		"value: /etc/earthworm/titanops/ca.crt",
+		"mountPath: /etc/earthworm/titanops\n              readOnly: true",
+		"secretName: earthworm-agent-channel-client-tls\n            defaultMode: 0400",
+	} {
+		if !strings.Contains(srv, want) {
+			t.Errorf("server deployment lacks %q", want)
+		}
+	}
+}
+
+func TestGRPCOnDoesNotChangeRBACOrTokenSecrets(t *testing.T) {
+	off, err := helmRender(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err := helmRender(t, grpcOn...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(on, "kind: Role\n")+strings.Count(on, "kind: ClusterRole\n") !=
+		strings.Count(off, "kind: Role\n")+strings.Count(off, "kind: ClusterRole\n") {
+		t.Error("enabling grpc must not add a Role or ClusterRole")
+	}
+	for _, k := range [][2]string{{"ClusterRole", "earthworm"}, {"ClusterRoleBinding", "earthworm"}, {"ServiceAccount", "earthworm"}} {
+		if a, b := helmDoc(t, off, k[0], k[1]), helmDoc(t, on, k[0], k[1]); a != b {
+			t.Errorf("%s %s changed when grpc is enabled", k[0], k[1])
+		}
+	}
+	rbac, err := readTemplate("rbac.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(rbac, "titanops") {
+		t.Error("rbac.yaml must not mention the titanops channel")
+	}
+	for _, n := range []string{"earthworm-tokens", "earthworm-agent-token"} {
+		if strings.Contains(on, n) != strings.Contains(off, n) {
+			t.Errorf("secret reference %s changed when grpc is enabled", n)
+		}
+	}
+}
+
+func TestGRPCAgentDaemonSetNeverMountsTheCertificate(t *testing.T) {
+	out, err := helmRender(t, grpcOn...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := helmDoc(t, out, "DaemonSet", "earthworm-agent")
+	for _, s := range []string{"titanops", "TITANOPS_", "earthworm-agent-channel-client-tls"} {
+		if strings.Contains(ds, s) {
+			t.Errorf("agent DaemonSet must not reference %q", s)
+		}
+	}
+	text, err := readTemplate("agent-daemonset.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text, "titanopsEvents") {
+		t.Error("agent-daemonset.yaml must not use server.titanopsEvents")
+	}
+}
+
+func TestGRPCEnabledRequiresItsValues(t *testing.T) {
+	cases := map[string][]string{
+		"address":        {"--set", "server.titanopsEvents.grpc.enabled=true", "--set", "server.titanopsEvents.grpc.serverName=s", "--set", "server.titanopsEvents.grpc.existingSecret=x"},
+		"serverName":     {"--set", "server.titanopsEvents.grpc.enabled=true", "--set", "server.titanopsEvents.grpc.address=a:1", "--set", "server.titanopsEvents.grpc.existingSecret=x"},
+		"existingSecret": {"--set", "server.titanopsEvents.grpc.enabled=true", "--set", "server.titanopsEvents.grpc.address=a:1", "--set", "server.titanopsEvents.grpc.serverName=s"},
+	}
+	for name, args := range cases {
+		out, err := helmRender(t, args...)
+		if err == nil {
+			t.Errorf("%s missing: helm template must fail", name)
+			continue
+		}
+		if !strings.Contains(out, "server.titanopsEvents.grpc."+name+" is required") {
+			t.Errorf("%s missing: error does not name the value:\n%s", name, out)
+		}
 	}
 }
