@@ -39,7 +39,7 @@ const ModeGRPC Mode = "grpc"
 //   - retry backoff (between attempts of one event): full jitter. The pre-jitter delay is
 //     min(500ms*2^(n-1), 5s) and the sleep is uniform in [0, delay).
 //   - reconnect gate (after a stream error, for all events): equal jitter. The pre-jitter
-//     delay is min(1s*2^(n-1), 60s) for n consecutive failures and the gate stays closed for
+//     delay is min(1s*2^(n-1), 60s) for n consecutive failed attempts (not events) and the gate stays closed for
 //     a time uniform in [delay/2, delay). The first failure therefore closes it for 500ms to 1s.
 const (
 	// GRPCMaxAttempts is the number of sends of one event, including the first.
@@ -71,9 +71,9 @@ type GRPCConfig struct {
 }
 
 // GRPC sends events to the TitanOps core over the agent channel. The channel authenticates
-// this process by its client certificate; the core sets source.module and trust_level itself.
+// this process by its client certificate; the core overwrites source.module and trust_level.
 // Events are checked with Guard first, so nothing leaves without events.Check. This code
-// never sets a module name or a trust level claim.
+// does not rely on the module and trust_level the mapper puts in the event; the core ignores them.
 type GRPC struct {
 	c        sender
 	attempts int

@@ -48,7 +48,7 @@ the event is dropped and counted. Failures are logged without the payload.
 
 Type `earthworm.heartbeat.gap`, `schema_version` 1, ID UUIDv7, time = alert timestamp (UTC),
 `source.module` `earthworm`, `source.instance` = host name when it is a valid DNS name,
-`trust_level` `unauthenticated` (in `grpc` mode the event carries no module or trust claim and the core sets them from the certificate). Every event passes `events.Check` before it leaves.
+`trust_level` `unauthenticated` (in `grpc` mode the mapper still sets both values, but the core ignores them and overwrites `source.module` and `trust_level` from the client certificate). Every event passes `events.Check` before it leaves.
 An event older than one hour or more than five minutes in the future is refused by
 `events.Check` and is not emitted.
 

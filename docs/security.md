@@ -127,7 +127,7 @@ and gets no certificate.
 | `TITANOPS_EVENTS_GRPC_KEY_FILE` | Client private key (PEM). Required. |
 | `TITANOPS_EVENTS_GRPC_CA_FILE` | CA that signed the core server certificate. Required. |
 
-- **Identity comes only from the client certificate.** Earthworm sends no token and never sets the module or the trust level.
+- **Identity comes only from the client certificate.** Earthworm sends no token. The mapper still puts `source.module` and `trust_level` in the event, but the core ignores both.
   The core maps the URI SAN `spiffe://<trust-domain>/ns/<namespace>/sa/<serviceaccount>` to a module and sets `source.module`
   and `trust_level` itself. Whatever Earthworm puts in those fields is ignored.
 - **Kubernetes identity.** The server pod runs as service account `earthworm` in `earthworm-system`, so the SAN is
@@ -147,10 +147,11 @@ and gets no certificate.
   jitter starts at 500 ms and doubles up to a cap of 5 s, and the sleep is uniform in [0, delay). Only stream errors and
   `RATE_LIMITED`, `OVERLOADED` and `UNAVAILABLE` are retried. `Accepted` and `DUPLICATE` count as success. The per-event
   deadline is 30 s.
-- **Permanent rejects.** Any other reason code is sent once, never retried, counted by code and logged as the code only.
+- **Permanent rejects.** Any other reason code is sent once, never retried, logged as the code only. The per-code count is kept in memory (`GRPC.Rejects()`) but is not exposed as a metric; read the log lines.
 - **Reconnect gate.** After a stream error, new events fail fast without touching the network. The gate uses equal jitter: the
-  delay before jitter starts at 1 s and doubles up to a cap of 60 s, and the gate stays closed for a time uniform in
-  [delay/2, delay). It resets on success.
+  delay before jitter starts at 1 s and doubles up to a cap of 60 s. The exponent counts failed attempts, not events, so one
+  event that fails all 3 attempts leaves the gate at 4 s before jitter. The gate stays closed for a time uniform in
+  [delay/2, delay), so 2 to 4 s in that case. It resets on success.
 - **Drain.** On SIGINT or SIGTERM the server waits at most 5 s (`CloseTimeout`) for the queue, then cancels the send in flight
   and drops the rest.
 - **Startup log.** The server logs `mTLS agent channel configured`. That means configured, not authenticated: nothing has
