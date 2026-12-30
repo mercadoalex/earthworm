@@ -25,6 +25,16 @@ server:
   auth:
     # Name of a Secret with the key "tokens.json": a JSON list of {id, role, sha256}. Required.
     existingSecret: ""
+  # Optional mTLS agent channel to the TitanOps core (TITANOPS_EVENTS_MODE=grpc). Off by default.
+  # Only the server emits events and mounts the client certificate. The agent never does.
+  titanopsEvents:
+    grpc:
+      enabled: false
+      address: ""        # core host:port, for example core.titanops.svc:9443
+      serverName: ""     # name in the core server certificate
+      # Name of a Secret with the keys "tls.crt", "tls.key" and "ca.crt" (client identity). Required when enabled.
+      existingSecret: ""
+      mountPath: /etc/earthworm/titanops
   store: memory
   warningThreshold: 10
   criticalThreshold: 40

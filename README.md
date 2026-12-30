@@ -161,9 +161,10 @@ The Go server reads configuration from environment variables:
 | `EARTHWORM_WARNING_THRESHOLD` | `10` | Warning gap threshold (seconds) |
 | `EARTHWORM_CRITICAL_THRESHOLD` | `40` | Critical gap threshold (seconds) |
 | `EARTHWORM_WEBHOOK_URL` | _(empty)_ | Webhook URL for alert delivery |
-| `TITANOPS_EVENTS_MODE` | `disabled` | Neutral TitanOps events: `disabled`, `dryrun` or `http` (see [docs/neutral-events.md](docs/neutral-events.md)) |
+| `TITANOPS_EVENTS_MODE` | `disabled` | Neutral TitanOps events: `disabled`, `dryrun`, `http` or `grpc` (see [docs/neutral-events.md](docs/neutral-events.md)) |
 | `TITANOPS_EVENTS_URL` | _(empty)_ | http mode: `https` URL (`http` only for loopback) |
 | `TITANOPS_EVENTS_TOKEN_FILE` | _(empty)_ | http mode: file with the bearer token |
+| `TITANOPS_EVENTS_GRPC_*` | _(empty)_ | grpc mode: `ADDRESS`, `SERVER_NAME`, `CERT_FILE`, `KEY_FILE`, `CA_FILE` (mTLS client certificate) |
 | `TITANOPS_EVENTS_FILE` | _(empty)_ | dryrun mode: append events to this file |
 
 Neutral events status (🟢 measured, 🟡 built: code and tests, not run end to end, ⚪ planned):
@@ -171,9 +172,9 @@ Neutral events status (🟢 measured, 🟡 built: code and tests, not run end to
 | Item | Status |
 |---|---|
 | Heartbeat gap alert as `earthworm.heartbeat.gap` event, dry-run and HTTP emitters | 🟡 |
-| Delivery to the TitanOps gateway and channel authentication (F3, F3.8) | ⚪ |
+| `grpc` mode, mTLS agent channel client (built and tested against the in-process reference server, not run against a real cluster) | 🟡 |
 
-The mode is `disabled` by default. Emitted events are unauthenticated and nothing is wired end to end until F3.
+The mode is `disabled` by default. In `dryrun` and `http` mode emitted events are unauthenticated. In `grpc` mode the core sets the module and trust level from the client certificate. Nothing has been run against a real cluster yet.
 
 Example:
 ```bash

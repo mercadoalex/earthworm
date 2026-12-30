@@ -6,9 +6,11 @@
 // Every event is checked with events.Check before it leaves, trust_level internal is
 // refused, and a failure to emit never blocks or fails the caller.
 //
-// Events emitted here are unauthenticated (trust_level "unauthenticated"). Channel
-// identity arrives with the gateway ingest endpoint (F3.8), so nothing is wired end to
-// end yet.
+// In the dryrun and http modes events are unauthenticated (trust_level "unauthenticated").
+// In the grpc mode the events are sent over the mTLS agent channel with no module name and
+// no trust level claim: the core derives source.module and the trust level from the client
+// certificate. The events still carry trust_level unauthenticated inside this process, and
+// Guard keeps refusing anything else.
 package neutral
 
 import (
@@ -50,6 +52,10 @@ const (
 	ModeHTTP     Mode = "http"
 )
 
+// DrainTimeout is how long CloseTimeout waits for queued events by default (see
+// Async.CloseTimeout). After it the in-flight send is cancelled and the backlog is dropped.
+const DrainTimeout = 5 * time.Second
+
 // Limits of the HTTP emitter.
 const (
 	RequestTimeout = 5 * time.Second
@@ -70,6 +76,7 @@ type Config struct {
 	URL       string
 	TokenFile string
 	File      string
+	GRPC      GRPCConfig
 }
 
 // ConfigFromEnv reads the configuration. An unknown mode is an error (fail closed).
@@ -79,13 +86,20 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		URL:       strings.TrimSpace(getenv(EnvURL)),
 		TokenFile: strings.TrimSpace(getenv(EnvTokenFile)),
 		File:      strings.TrimSpace(getenv(EnvFile)),
+		GRPC: GRPCConfig{
+			Address:    strings.TrimSpace(getenv(EnvGRPCAddress)),
+			ServerName: strings.TrimSpace(getenv(EnvGRPCServerName)),
+			CertFile:   strings.TrimSpace(getenv(EnvGRPCCertFile)),
+			KeyFile:    strings.TrimSpace(getenv(EnvGRPCKeyFile)),
+			CAFile:     strings.TrimSpace(getenv(EnvGRPCCAFile)),
+		},
 	}
 	switch cfg.Mode {
 	case "":
 		cfg.Mode = ModeDisabled
-	case ModeDisabled, ModeDryRun, ModeHTTP:
+	case ModeDisabled, ModeDryRun, ModeHTTP, ModeGRPC:
 	default:
-		return Config{}, fmt.Errorf("%s: unknown mode (want disabled, dryrun or http)", EnvMode)
+		return Config{}, fmt.Errorf("%s: unknown mode (want disabled, dryrun, http or grpc)", EnvMode)
 	}
 	return cfg, nil
 }
@@ -113,6 +127,8 @@ func New(cfg Config, out io.Writer) (Emitter, error) {
 		return NewLog(w), nil
 	case ModeHTTP:
 		return NewHTTP(cfg.URL, cfg.TokenFile)
+	case ModeGRPC:
+		return NewGRPC(cfg.GRPC)
 	}
 	return nil, fmt.Errorf("%s: unknown mode", EnvMode)
 }
@@ -317,6 +333,10 @@ type Async struct {
 
 	releaseOnce sync.Once
 
+	base    context.Context // parent of every send; cancelled when the drain deadline passes
+	cancel  context.CancelFunc
+	timeout time.Duration // deadline of one Emit
+
 	dropped  atomic.Uint64 // queue full or closed
 	rejected atomic.Uint64 // failed Guard
 	failed   atomic.Uint64 // emitter returned an error
@@ -331,7 +351,12 @@ func NewAsync(inner Emitter, size int, logf func(string, ...any)) *Async {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	a := &Async{inner: inner, queue: make(chan events.Event, size), logf: logf, done: make(chan struct{})}
+	a := &Async{inner: inner, queue: make(chan events.Event, size), logf: logf, done: make(chan struct{}), timeout: RequestTimeout + time.Second}
+	// An emitter that retries (grpc) states its own per-event deadline.
+	if t, ok := inner.(interface{ EventTimeout() time.Duration }); ok && t.EventTimeout() > 0 {
+		a.timeout = t.EventTimeout()
+	}
+	a.base, a.cancel = context.WithCancel(context.Background())
 	go a.run()
 	return a
 }
@@ -339,7 +364,12 @@ func NewAsync(inner Emitter, size int, logf func(string, ...any)) *Async {
 func (a *Async) run() {
 	defer close(a.done)
 	for e := range a.queue {
-		ctx, cancel := context.WithTimeout(context.Background(), RequestTimeout+time.Second)
+		if a.base.Err() != nil {
+			// The drain deadline passed: drop the backlog without sending.
+			a.dropped.Add(1)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(a.base, a.timeout)
 		err := a.inner.Emit(ctx, e)
 		cancel()
 		if err != nil {
@@ -374,15 +404,41 @@ func (a *Async) Submit(e events.Event) bool {
 	}
 }
 
-// Close stops accepting events, drains the queue and waits for the worker.
+// Close stops accepting events, drains the queue and waits for the worker, without a limit.
+// Use CloseTimeout where shutdown must be bounded.
 func (a *Async) Close() {
+	a.stopAccepting()
+	<-a.done
+	a.release()
+}
+
+// CloseTimeout is Close with a bound: if the queue is not drained within d, the in-flight
+// send is cancelled and the rest of the backlog is dropped and counted. The inner emitter is
+// released after the worker has stopped.
+func (a *Async) CloseTimeout(d time.Duration) {
+	a.stopAccepting()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-a.done:
+	case <-t.C:
+		a.cancel()
+		<-a.done
+	}
+	a.release()
+}
+
+func (a *Async) stopAccepting() {
 	a.closing.Do(func() {
 		a.mu.Lock()
 		a.closed = true
 		close(a.queue)
 		a.mu.Unlock()
 	})
-	<-a.done
+}
+
+func (a *Async) release() {
+	a.cancel()
 	// The worker is done, so nothing uses the inner emitter any more.
 	a.releaseOnce.Do(func() {
 		if c, ok := a.inner.(io.Closer); ok {

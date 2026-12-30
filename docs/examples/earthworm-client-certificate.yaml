@@ -1,0 +1,55 @@
+# EXAMPLE ONLY, not applied by any default manifest and not tested against a real cert-manager.
+#
+# Client identity of EARTHWORM for the titanops agent channel (TITANOPS_EVENTS_MODE=grpc).
+# The identity is the single URI SAN. Put nothing else in the certificate: the core refuses
+# DNS, e-mail or IP SANs. Replace the placeholders. The trust domain must equal the core's
+# TITANOPS_INGEST_GRPC_TRUST_DOMAIN.
+#
+# The service account `earthworm` is shared by the server Deployment and the agent DaemonSet.
+# Only the server emits events and only the server mounts this Secret, so the agent cannot
+# present the identity.
+#
+# Core mapping (on the titanops core, not in Earthworm). The format is
+# namespace/serviceaccount=module, without a trust domain:
+#
+#   TITANOPS_INGEST_GRPC_IDENTITIES=earthworm-system/earthworm=earthworm
+#
+# Certificates must be requested in a namespace where the issuer allows it. Whoever may
+# create a Certificate that references the issuer can mint any identity the core allows, so
+# restrict that with RBAC. See docs/agent-channel.md in the titanops repository.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: earthworm-agent-channel-client
+  namespace: earthworm-system
+spec:
+  secretName: earthworm-agent-channel-client-tls   # tls.crt, tls.key, ca.crt
+  duration: 24h
+  renewBefore: 8h
+  uris:
+    - spiffe://<trust-domain>/ns/earthworm-system/sa/earthworm
+  usages:
+    - digital signature
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: <issuer-of-the-titanops-agent-channel>
+    kind: Issuer   # or ClusterIssuer, depending on your setup
+    group: cert-manager.io
+---
+# To enable grpc mode with the Helm chart, after the Secret above exists:
+#
+#   helm upgrade --install earthworm deploy/helm/earthworm \
+#     --set server.titanopsEvents.grpc.enabled=true \
+#     --set server.titanopsEvents.grpc.address=<core-service>.<ns>.svc:<port> \
+#     --set server.titanopsEvents.grpc.serverName=<core-service>.<ns>.svc \
+#     --set server.titanopsEvents.grpc.existingSecret=earthworm-agent-channel-client-tls
+#
+# The chart mounts the Secret read-only with mode 0400 in the server pod only and sets the
+# TITANOPS_EVENTS_GRPC_* variables. It adds no Role or ClusterRole.
+#
+# Egress from the server pod to the core needs a NetworkPolicy allow rule. This adds no
+# privileges.

@@ -9,9 +9,9 @@ Earthworm can describe a heartbeat gap alert as a neutral TitanOps event
 | Item | Status |
 |---|---|
 | Mapping of `Alert` to `earthworm.heartbeat.gap`, golden tests | 🟡 built (code and tests, not run end to end) |
-| Emitters `disabled`, `dryrun`, `http` and the bounded queue | 🟡 built (code and tests, not run end to end) |
+| Emitters `disabled`, `dryrun`, `http`, `grpc` and the bounded queue | 🟡 built (code and tests, not run end to end) |
 | Delivery to a TitanOps gateway | ⚪ planned (F3, gateway ingest endpoint) |
-| Channel authentication of the emitter (`channel_authenticated`) | ⚪ planned (F3.8) |
+| `grpc` mode (mTLS agent channel, `channel_authenticated` set by the core) | 🟡 built and tested against the in-process reference server, not run against a real cluster (kind test pending) |
 | Mapping of causal chains (`CausalChain`) | ⚪ planned (`OnNotReady` has no production caller yet) |
 
 Nothing is wired end to end until F3. Events leave Earthworm with
@@ -23,9 +23,10 @@ Alert JSON, the WebSocket broadcast and the legacy webhook are unchanged.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TITANOPS_EVENTS_MODE` | `disabled` | `disabled`, `dryrun` or `http`. Any other value stops the server at start. |
+| `TITANOPS_EVENTS_MODE` | `disabled` | `disabled`, `dryrun`, `http` or `grpc`. Any other value stops the server at start. |
 | `TITANOPS_EVENTS_URL` | _(empty)_ | http mode only. `https`, or `http` only for `localhost`, `127.0.0.0/8` and `::1`. No credentials in the URL. |
 | `TITANOPS_EVENTS_TOKEN_FILE` | _(empty)_ | http mode only. File with the bearer token. |
+| `TITANOPS_EVENTS_GRPC_*` | _(empty)_ | grpc mode only: `ADDRESS`, `SERVER_NAME`, `CERT_FILE`, `KEY_FILE`, `CA_FILE`. See [security.md](security.md#grpc-mode-mtls-agent-channel). |
 | `TITANOPS_EVENTS_FILE` | _(empty)_ | dryrun only. Append one CloudEvents JSON line per event to this file (mode 0600). Without it the lines go to the server log. |
 
 HTTP emitter rules:
@@ -47,7 +48,7 @@ the event is dropped and counted. Failures are logged without the payload.
 
 Type `earthworm.heartbeat.gap`, `schema_version` 1, ID UUIDv7, time = alert timestamp (UTC),
 `source.module` `earthworm`, `source.instance` = host name when it is a valid DNS name,
-`trust_level` `unauthenticated`. Every event passes `events.Check` before it leaves.
+`trust_level` `unauthenticated` (in `grpc` mode the mapper still sets both values, but the core ignores them and overwrites `source.module` and `trust_level` from the client certificate). Every event passes `events.Check` before it leaves.
 An event older than one hour or more than five minutes in the future is refused by
 `events.Check` and is not emitted.
 
