@@ -96,3 +96,26 @@ exceptions:
     reason: "svgo via react-scripts 5.0.1 (build/dev tooling, not shipped). Fix needs leaving Create React App. Tracked in F1.12 follow-up"
     owner: "@mercadoalex"
     expires: 2027-02-28
+  # Second batch (new advisories, 2026-12): the node-forge and es-toolkit advisories are fixed with
+  # package.json overrides (node-forge ^1.6.0, es-toolkit ^1.54.0). The two packages below have no
+  # compatible fix. Both come from react-scripts 5.0.1 and run only on the build runner, not in the bundle.
+  - id: GHSA-42h4-gpjh-8xhf
+    tool: npm-audit
+    reason: "domutils 1.x/2.x via css-select and htmlparser2 (svgo, renderkid/pretty-error) in react-scripts 5.0.1. Fixed only in domutils 4.1.x, which needs domhandler 5 and breaks htmlparser2 6 and css-select 4. Runs at build time on repo-controlled markup, not shipped. Fix needs leaving Create React App"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-67qx-9g9r-35qr
+    tool: npm-audit
+    reason: "domutils 1.x/2.x via css-select and htmlparser2 (svgo, renderkid/pretty-error) in react-scripts 5.0.1. Fixed only in domutils 4.1.x, which needs domhandler 5 and breaks htmlparser2 6 and css-select 4. Runs at build time on repo-controlled markup, not shipped. Fix needs leaving Create React App"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-8hjf-fpv2-qp3w
+    tool: npm-audit
+    reason: "html-minifier-terser 6.1.0 via html-webpack-plugin 5 in react-scripts 5.0.1. Latest release (8.0.0) is still affected, no patched version exists. Build time only, minifies the repo's own public/index.html, not shipped. Attack needs attacker-controlled HTML in the build input. Fix needs leaving Create React App"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
+  - id: GHSA-fqqw-8w82-9whr
+    tool: npm-audit
+    reason: "html-minifier-terser 6.1.0 via html-webpack-plugin 5 in react-scripts 5.0.1. Latest release (8.0.0) is still affected, no patched version exists. Build time only, minifies the repo's own public/index.html, not shipped. Attack needs attacker-controlled HTML in the build input. Fix needs leaving Create React App"
+    owner: "@mercadoalex"
+    expires: 2027-02-28
